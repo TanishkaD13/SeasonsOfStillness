@@ -19,6 +19,7 @@ from winter import apply_winter
 from snowfall import Snowfall
 from spring import apply_spring
 from spring_petals import SpringPetals
+from transitions import SeasonalTransition
 
 # Initialize Pygame
 pygame.init()
@@ -28,7 +29,7 @@ screen = pygame.display.set_mode(
 )
 
 pygame.display.set_caption(
-    "Seasons of Stillness - Summer"
+    "Seasons of Stillness"
 )
 
 clock = pygame.time.Clock()
@@ -47,9 +48,7 @@ print("Generating willow tree...")
 tree = enhance_bark(create_tree())
 
 # Initialize animation engines
-water = WaterAnimation(
-    C.WIDTH, C.HEIGHT
-)
+water = WaterAnimation(C.WIDTH, C.HEIGHT)
 
 foliage = FoliageAnimation(tree)
 
@@ -69,54 +68,108 @@ spring_petals = SpringPetals(
     C.WIDTH, C.HEIGHT
 )
 
-# Default season
+transition = SeasonalTransition()
+
+# Animation settings
 current_season = "summer"
 
+auto_cycle = True
 
-# Generate animated artwork
-def create_frame(time):
+ascii_mode = True
+
+animation_enabled = True
+
+elapsed_time = 0.0
+
+cycle_time = 0.0
+
+last_ascii_update = -1.0
+
+
+# Generate common landscape
+def create_base_frame(time):
 
     frame = landscape.copy()
 
-    # Animated lake reflections
     water.draw(frame, time)
 
-    # Moving wooden swing
     draw_animated_swing(frame, time)
 
-    # Swaying willow foliage
     foliage.draw(frame, time)
 
-    # Cinematic lighting
     frame = apply_lighting(frame)
 
-    # Autumn transformation
-    if current_season == "autumn":
+    return frame
+
+
+# Apply individual seasonal effects
+def create_season_frame(base, season, time):
+
+    frame = base.copy()
+
+    if season == "autumn":
 
         frame = apply_autumn(frame)
 
         autumn_leaves.draw(frame, time)
 
-    # Winter transformation
-    elif current_season == "winter":
+    elif season == "winter":
 
         frame = apply_winter(frame)
 
         snowfall.draw(frame, time)
 
-    # Spring transformation
-    elif current_season == "spring":
+    elif season == "spring":
 
         frame = apply_spring(frame)
 
         spring_petals.draw(frame, time)
 
-    # Golden particles in warmer seasons
-    if current_season != "winter":
+    if season != "winter":
 
         particles.draw(frame, time)
 
     return frame
+
+
+# Generate complete animated frame
+def create_frame(time):
+
+    base = create_base_frame(time)
+
+    if not auto_cycle:
+
+        return create_season_frame(
+            base,
+            current_season,
+            time
+        )
+
+    first, second, progress = (
+        transition.get_state(cycle_time)
+    )
+
+    first_frame = create_season_frame(
+        base,
+        first,
+        time
+    )
+
+    if progress <= 0:
+
+        return first_frame
+
+    second_frame = create_season_frame(
+        base,
+        second,
+        time
+    )
+
+    return transition.blend(
+        first_frame,
+        second_frame,
+        progress
+    )
 
 
 # Generate initial artwork
@@ -128,38 +181,25 @@ ascii_cache = render_ascii(
     scene, font_size=6
 )
 
-ascii_mode = True
-animation_enabled = True
-
-elapsed_time = 0.0
-last_ascii_update = -1.0
-
 screen.blit(ascii_cache, (0, 0))
 pygame.display.flip()
 
 print("\nAnimation engine ready!")
-print("Swing animation active!")
-print("Water animation active!")
-print("Foliage animation active!")
-print("Golden particles active!")
-print("Autumn transformation available!")
-print("Falling autumn leaves available!")
-print("Winter transformation available!")
-print("Snowfall animation available!")
-print("Spring transformation available!")
-print("Floating spring petals available!")
+print("All four seasons available!")
+print("Automatic seasonal transitions active!")
+print("Full seasonal cycle: 40 seconds")
 
 print("\nCONTROLS")
 print("1 - Summer")
 print("2 - Autumn")
 print("3 - Winter")
 print("4 - Spring")
+print("T - Toggle automatic seasonal cycle")
 print("SPACE - Pause or resume")
 print("A - Switch visual modes")
 print("S - Save artwork")
 print("ESC or Q - Exit")
 
-# Seasonal keyboard controls
 season_keys = {
     pygame.K_1: "summer",
     pygame.K_2: "autumn",
@@ -167,9 +207,9 @@ season_keys = {
     pygame.K_4: "spring"
 }
 
-# Main animation loop
 running = True
 
+# Main animation loop
 while running:
 
     dt = clock.tick(C.FPS) / 1000.0
@@ -195,16 +235,50 @@ while running:
                     event.key
                 ]
 
+                auto_cycle = False
+
                 last_ascii_update = -1.0
 
-                pygame.display.set_caption(
-                    "Seasons of Stillness - "
-                    + current_season.capitalize()
+                print(
+                    "Manual season:",
+                    current_season.capitalize()
                 )
 
+            elif event.key == pygame.K_t:
+
+                if auto_cycle:
+
+                    first, second, progress = (
+                        transition.get_state(
+                            cycle_time
+                        )
+                    )
+
+                    current_season = (
+                        second
+                        if progress >= 0.5
+                        else first
+                    )
+
+                    auto_cycle = False
+
+                else:
+
+                    auto_cycle = True
+
+                    cycle_time = (
+                        transition.seasons.index(
+                            current_season
+                        )
+                        * transition.season_duration
+                    )
+
+                last_ascii_update = -1.0
+
                 print(
-                    "Season:",
-                    current_season.capitalize()
+                    "Automatic seasonal cycle ON"
+                    if auto_cycle
+                    else "Automatic seasonal cycle OFF"
                 )
 
             elif event.key == pygame.K_SPACE:
@@ -239,9 +313,19 @@ while running:
                     else "original"
                 )
 
-                filename = (
-                    f"output/{current_season}_{mode}.png"
-                )
+                if auto_cycle:
+
+                    filename = (
+                        f"output/cycle_"
+                        f"{cycle_time:.2f}_{mode}.png"
+                    )
+
+                else:
+
+                    filename = (
+                        f"output/"
+                        f"{current_season}_{mode}.png"
+                    )
 
                 pygame.image.save(
                     screen, filename
@@ -253,9 +337,42 @@ while running:
 
         break
 
+    # Update animation clocks
     if animation_enabled:
 
         elapsed_time += dt
+
+        if auto_cycle:
+
+            cycle_time = (
+                cycle_time + dt
+            ) % transition.total_duration
+
+    # Update window title
+    if auto_cycle:
+
+        first, second, progress = (
+            transition.get_state(cycle_time)
+        )
+
+        if progress > 0:
+
+            title = (
+                f"{first.capitalize()} "
+                f"to {second.capitalize()}"
+            )
+
+        else:
+
+            title = first.capitalize()
+
+    else:
+
+        title = current_season.capitalize()
+
+    pygame.display.set_caption(
+        "Seasons of Stillness - " + title
+    )
 
     # Render artwork
     if ascii_mode:
@@ -284,6 +401,7 @@ while running:
     pygame.display.flip()
 
 pygame.quit()
+
 
 
 
