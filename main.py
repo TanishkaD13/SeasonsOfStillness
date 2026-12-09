@@ -20,6 +20,8 @@ from snowfall import Snowfall
 from spring import apply_spring
 from spring_petals import SpringPetals
 from transitions import SeasonalTransition
+from cinematic import apply_cinematic
+from painterly import PainterlyTexture
 
 # Initialize Pygame
 pygame.init()
@@ -70,20 +72,27 @@ spring_petals = SpringPetals(
 
 transition = SeasonalTransition()
 
+# Initialize painterly texture
+print("Generating painterly textures...")
+
+painterly = PainterlyTexture(
+    C.WIDTH, C.HEIGHT
+)
+
 # Animation settings
 current_season = "summer"
 
 auto_cycle = True
-
 ascii_mode = True
-
 animation_enabled = True
+cinematic_enabled = True
+painterly_enabled = True
 
 elapsed_time = 0.0
-
 cycle_time = 0.0
 
-last_ascii_update = -1.0
+last_render_time = -1.0
+last_title = ""
 
 
 # Generate common landscape
@@ -139,54 +148,77 @@ def create_frame(time):
 
     if not auto_cycle:
 
-        return create_season_frame(
+        frame = create_season_frame(
             base,
             current_season,
             time
         )
 
-    first, second, progress = (
-        transition.get_state(cycle_time)
-    )
+    else:
 
-    first_frame = create_season_frame(
-        base,
-        first,
-        time
-    )
+        first, second, progress = (
+            transition.get_state(cycle_time)
+        )
 
-    if progress <= 0:
+        first_frame = create_season_frame(
+            base,
+            first,
+            time
+        )
 
-        return first_frame
+        if progress <= 0:
 
-    second_frame = create_season_frame(
-        base,
-        second,
-        time
-    )
+            frame = first_frame
 
-    return transition.blend(
-        first_frame,
-        second_frame,
-        progress
-    )
+        else:
+
+            second_frame = create_season_frame(
+                base,
+                second,
+                time
+            )
+
+            frame = transition.blend(
+                first_frame,
+                second_frame,
+                progress
+            )
+
+    # Cinematic colour grading
+    if cinematic_enabled:
+
+        frame = apply_cinematic(frame)
+
+    # Hybrid ASCII rendering
+    if ascii_mode:
+
+        frame = render_ascii(
+            frame,
+            font_size=6
+        )
+
+    # Apply final painted texture
+    if painterly_enabled:
+
+        frame = painterly.apply(frame)
+
+    return frame
 
 
 # Generate initial artwork
-scene = create_frame(0)
+print("Generating final artwork...")
 
-print("Generating hybrid ASCII artwork...")
+frame_cache = create_frame(0)
 
-ascii_cache = render_ascii(
-    scene, font_size=6
-)
+screen.blit(frame_cache, (0, 0))
 
-screen.blit(ascii_cache, (0, 0))
 pygame.display.flip()
 
 print("\nAnimation engine ready!")
 print("All four seasons available!")
 print("Automatic seasonal transitions active!")
+print("Cinematic colour grading active!")
+print("Painterly textures active!")
 print("Full seasonal cycle: 40 seconds")
 
 print("\nCONTROLS")
@@ -195,6 +227,8 @@ print("2 - Autumn")
 print("3 - Winter")
 print("4 - Spring")
 print("T - Toggle automatic seasonal cycle")
+print("C - Toggle cinematic colour grading")
+print("P - Toggle painterly texture")
 print("SPACE - Pause or resume")
 print("A - Switch visual modes")
 print("S - Save artwork")
@@ -208,6 +242,7 @@ season_keys = {
 }
 
 running = True
+save_requested = False
 
 # Main animation loop
 while running:
@@ -237,7 +272,7 @@ while running:
 
                 auto_cycle = False
 
-                last_ascii_update = -1.0
+                last_render_time = -1.0
 
                 print(
                     "Manual season:",
@@ -273,12 +308,40 @@ while running:
                         * transition.season_duration
                     )
 
-                last_ascii_update = -1.0
+                last_render_time = -1.0
 
                 print(
-                    "Automatic seasonal cycle ON"
+                    "Automatic cycle ON"
                     if auto_cycle
-                    else "Automatic seasonal cycle OFF"
+                    else "Automatic cycle OFF"
+                )
+
+            elif event.key == pygame.K_c:
+
+                cinematic_enabled = (
+                    not cinematic_enabled
+                )
+
+                last_render_time = -1.0
+
+                print(
+                    "Cinematic grading ON"
+                    if cinematic_enabled
+                    else "Cinematic grading OFF"
+                )
+
+            elif event.key == pygame.K_p:
+
+                painterly_enabled = (
+                    not painterly_enabled
+                )
+
+                last_render_time = -1.0
+
+                print(
+                    "Painterly texture ON"
+                    if painterly_enabled
+                    else "Painterly texture OFF"
                 )
 
             elif event.key == pygame.K_SPACE:
@@ -297,7 +360,7 @@ while running:
 
                 ascii_mode = not ascii_mode
 
-                last_ascii_update = -1.0
+                last_render_time = -1.0
 
                 print(
                     "Hybrid ASCII mode"
@@ -307,31 +370,7 @@ while running:
 
             elif event.key == pygame.K_s:
 
-                mode = (
-                    "ascii"
-                    if ascii_mode
-                    else "original"
-                )
-
-                if auto_cycle:
-
-                    filename = (
-                        f"output/cycle_"
-                        f"{cycle_time:.2f}_{mode}.png"
-                    )
-
-                else:
-
-                    filename = (
-                        f"output/"
-                        f"{current_season}_{mode}.png"
-                    )
-
-                pygame.image.save(
-                    screen, filename
-                )
-
-                print(f"Saved: {filename}")
+                save_requested = True
 
     if not running:
 
@@ -348,7 +387,7 @@ while running:
                 cycle_time + dt
             ) % transition.total_duration
 
-    # Update window title
+    # Determine current season title
     if auto_cycle:
 
         first, second, progress = (
@@ -370,37 +409,87 @@ while running:
 
         title = current_season.capitalize()
 
-    pygame.display.set_caption(
-        "Seasons of Stillness - " + title
+    # Update title only when necessary
+    if title != last_title:
+
+        pygame.display.set_caption(
+            "Seasons of Stillness - " + title
+        )
+
+        last_title = title
+
+    # Render interval
+    render_interval = (
+        0.1 if ascii_mode
+        else 1.0 / C.FPS
     )
 
-    # Render artwork
-    if ascii_mode:
+    # Reuse cached frames when possible
+    if (
+        last_render_time < 0
+        or (
+            animation_enabled
+            and elapsed_time - last_render_time
+            >= render_interval
+        )
+    ):
 
-        if (
-            last_ascii_update < 0
-            or elapsed_time - last_ascii_update >= 0.1
-        ):
+        frame_cache = create_frame(
+            elapsed_time
+        )
 
-            frame = create_frame(elapsed_time)
+        last_render_time = elapsed_time
 
-            ascii_cache = render_ascii(
-                frame, font_size=6
-            )
-
-            last_ascii_update = elapsed_time
-
-        screen.blit(ascii_cache, (0, 0))
-
-    else:
-
-        frame = create_frame(elapsed_time)
-
-        screen.blit(frame, (0, 0))
+    screen.blit(frame_cache, (0, 0))
 
     pygame.display.flip()
 
+    # Save the displayed artwork
+    if save_requested:
+
+        mode = (
+            "ascii"
+            if ascii_mode
+            else "original"
+        )
+
+        style = (
+            "cinematic"
+            if cinematic_enabled
+            else "standard"
+        )
+
+        texture = (
+            "painted"
+            if painterly_enabled
+            else "smooth"
+        )
+
+        if auto_cycle:
+
+            name = f"cycle_{cycle_time:.2f}"
+
+        else:
+
+            name = current_season
+
+        filename = (
+            f"output/{name}_"
+            f"{mode}_{style}_{texture}.png"
+        )
+
+        pygame.image.save(
+            frame_cache,
+            filename
+        )
+
+        print(f"Saved: {filename}")
+
+        save_requested = False
+
 pygame.quit()
+
+
 
 
 
