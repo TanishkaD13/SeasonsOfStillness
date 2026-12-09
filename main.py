@@ -17,6 +17,8 @@ from autumn import apply_autumn
 from autumn_leaves import AutumnLeaves
 from winter import apply_winter
 from snowfall import Snowfall
+from spring import apply_spring
+from spring_petals import SpringPetals
 
 # Initialize Pygame
 pygame.init()
@@ -63,6 +65,10 @@ snowfall = Snowfall(
     C.WIDTH, C.HEIGHT
 )
 
+spring_petals = SpringPetals(
+    C.WIDTH, C.HEIGHT
+)
+
 # Default season
 current_season = "summer"
 
@@ -72,10 +78,10 @@ def create_frame(time):
 
     frame = landscape.copy()
 
-    # Animated lake
+    # Animated lake reflections
     water.draw(frame, time)
 
-    # Moving swing
+    # Moving wooden swing
     draw_animated_swing(frame, time)
 
     # Swaying willow foliage
@@ -97,6 +103,13 @@ def create_frame(time):
         frame = apply_winter(frame)
 
         snowfall.draw(frame, time)
+
+    # Spring transformation
+    elif current_season == "spring":
+
+        frame = apply_spring(frame)
+
+        spring_petals.draw(frame, time)
 
     # Golden particles in warmer seasons
     if current_season != "winter":
@@ -133,11 +146,14 @@ print("Autumn transformation available!")
 print("Falling autumn leaves available!")
 print("Winter transformation available!")
 print("Snowfall animation available!")
+print("Spring transformation available!")
+print("Floating spring petals available!")
 
 print("\nCONTROLS")
 print("1 - Summer")
 print("2 - Autumn")
 print("3 - Winter")
+print("4 - Spring")
 print("SPACE - Pause or resume")
 print("A - Switch visual modes")
 print("S - Save artwork")
@@ -147,7 +163,8 @@ print("ESC or Q - Exit")
 season_keys = {
     pygame.K_1: "summer",
     pygame.K_2: "autumn",
-    pygame.K_3: "winter"
+    pygame.K_3: "winter",
+    pygame.K_4: "spring"
 }
 
 # Main animation loop
@@ -267,6 +284,7 @@ while running:
     pygame.display.flip()
 
 pygame.quit()
+
 
 
 
