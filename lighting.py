@@ -3,25 +3,24 @@ import pygame
 import numpy as np
 import config as C
 
+from functools import lru_cache
 
-def apply_lighting(surface):
 
-    w, h = surface.get_size()
+@lru_cache(maxsize=2)
+def prepare_lighting(w, h, seed):
 
-    pixels = pygame.surfarray.array3d(
-        surface
-    ).astype(np.float32)
+    x = np.linspace(
+        0, 1, w, dtype=np.float32
+    )[:, None]
 
-    x, y = np.meshgrid(
-        np.linspace(0, 1, w),
-        np.linspace(0, 1, h),
-        indexing="ij"
-    )
+    y = np.linspace(
+        0, 1, h, dtype=np.float32
+    )[None, :]
 
-    # Soft golden-hour sunlight
     sun_x = 0.76
     sun_y = 0.30
 
+    # Precompute golden-hour sunlight
     distance = (
         ((x - sun_x) / 0.42) ** 2
         + ((y - sun_y) / 0.35) ** 2
@@ -29,12 +28,16 @@ def apply_lighting(surface):
 
     glow = np.exp(-distance * 2)
 
-    pixels[:, :, 0] += glow * 38
-    pixels[:, :, 1] += glow * 28
-    pixels[:, :, 2] += glow * 10
+    # Precompute natural light beams
+    rays = np.zeros(
+        (w, h), dtype=np.float32
+    )
 
-    # Soft natural light beams
-    rays = np.zeros((w, h))
+    ray_fade = (
+        np.exp(
+            -np.maximum(y - sun_y, 0) * 4
+        ) * (y > sun_y)
+    )
 
     for angle, width, strength in [
         (-0.28, 0.035, 0.55),
@@ -43,26 +46,96 @@ def apply_lighting(surface):
         (0.23, 0.035, 0.40)
     ]:
 
-        center = sun_x + angle * (y - sun_y)
+        center = sun_x + angle * (
+            y - sun_y
+        )
 
         beam = np.exp(
             -((x - center) / width) ** 2
         )
 
-        beam *= np.exp(
-            -np.maximum(y - sun_y, 0) * 4
+        rays += beam * ray_fade * strength
+
+    # Combine sunlight and rays
+    light = np.empty(
+        (w, h, 3), dtype=np.float32
+    )
+
+    light[:, :, 0] = glow * 38 + rays * 14
+    light[:, :, 1] = glow * 28 + rays * 11
+    light[:, :, 2] = glow * 10 + rays * 5
+
+    # Precompute lake reflections
+    reflection = (
+        np.exp(
+            -((x - 0.76) / 0.15) ** 2
         )
+        * ((y > 0.46) & (y < 0.83))
+    )
 
-        beam *= (y > sun_y)
+    reflection_rgb = np.empty(
+        (w, h, 3), dtype=np.float32
+    )
 
-        rays += beam * strength
+    reflection_rgb[:, :, 0] = reflection * 13
+    reflection_rgb[:, :, 1] = reflection * 10
+    reflection_rgb[:, :, 2] = reflection * 4
 
-    pixels[:, :, 0] += rays * 14
-    pixels[:, :, 1] += rays * 11
-    pixels[:, :, 2] += rays * 5
+    # Precompute cinematic vignette
+    vignette = 1 - 0.20 * (
+        ((x - 0.5) / 0.7) ** 2
+        + ((y - 0.5) / 0.8) ** 2
+    )
 
-    # Warm shadow recovery
-    brightness = np.mean(pixels, axis=2)
+    vignette = np.clip(
+        vignette, 0.75, 1
+    )
+
+    # Combine vignette and colour grading
+    grading = (
+        vignette[:, :, None]
+        * np.array(
+            [1.05, 1.02, 0.98],
+            dtype=np.float32
+        )
+    )
+
+    # Precompute stationary film grain
+    rng = np.random.default_rng(seed)
+
+    grain = rng.normal(
+        0, 0.9, (w, h, 1)
+    ).astype(np.float32)
+
+    return (
+        light,
+        reflection_rgb,
+        grading,
+        grain
+    )
+
+
+def apply_lighting(surface):
+
+    w, h = surface.get_size()
+
+    light, reflection, grading, grain = (
+        prepare_lighting(w, h, C.SEED)
+    )
+
+    pixels = pygame.surfarray.array3d(
+        surface
+    ).astype(np.float32)
+
+    # Apply cached sunlight and beams
+    pixels += light
+
+    # Dynamic shadow recovery
+    brightness = (
+        pixels[:, :, 0]
+        + pixels[:, :, 1]
+        + pixels[:, :, 2]
+    ) / 3.0
 
     shadows = np.clip(
         1 - brightness / 85,
@@ -73,49 +146,20 @@ def apply_lighting(surface):
     pixels[:, :, 1] += shadows * 9
     pixels[:, :, 2] += shadows * 5
 
-    # Golden reflection across the lake
-    reflection = np.exp(
-        -((x - 0.76) / 0.15) ** 2
-    )
+    # Apply cached lake reflections
+    pixels += reflection
 
-    reflection *= (
-        (y > 0.46) & (y < 0.83)
-    )
+    # Apply cached vignette and grading
+    pixels *= grading
 
-    pixels[:, :, 0] += reflection * 13
-    pixels[:, :, 1] += reflection * 10
-    pixels[:, :, 2] += reflection * 4
-
-    # Gentle cinematic vignette
-    vignette = 1 - 0.20 * (
-        ((x - 0.5) / 0.7) ** 2
-        + ((y - 0.5) / 0.8) ** 2
-    )
-
-    vignette = np.clip(
-        vignette, 0.75, 1
-    )
-
-    pixels *= vignette[:, :, None]
-
-    # Warm cinematic colour grading
-    pixels[:, :, 0] *= 1.05
-    pixels[:, :, 1] *= 1.02
-    pixels[:, :, 2] *= 0.98
-
-    # Subtle film grain
-    rng = np.random.default_rng(C.SEED)
-
-    grain = rng.normal(
-        0, 0.9, (w, h, 1)
-    )
-
+    # Apply cached film grain
     pixels += grain
 
-    pixels = np.clip(
-        pixels, 0, 255
-    ).astype(np.uint8)
+    # Convert back to RGB
+    np.clip(
+        pixels, 0, 255, out=pixels
+    )
 
     return pygame.surfarray.make_surface(
-        pixels
+        pixels.astype(np.uint8)
     )
