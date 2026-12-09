@@ -15,6 +15,8 @@ from foliage_animation import FoliageAnimation
 from particles import ParticleAnimation
 from autumn import apply_autumn
 from autumn_leaves import AutumnLeaves
+from winter import apply_winter
+from snowfall import Snowfall
 
 # Initialize Pygame
 pygame.init()
@@ -43,25 +45,21 @@ print("Generating willow tree...")
 tree = enhance_bark(create_tree())
 
 # Initialize animation engines
-print("Initializing water animation...")
-
 water = WaterAnimation(
     C.WIDTH, C.HEIGHT
 )
 
-print("Initializing foliage animation...")
-
 foliage = FoliageAnimation(tree)
-
-print("Initializing golden particles...")
 
 particles = ParticleAnimation(
     C.WIDTH, C.HEIGHT
 )
 
-print("Initializing autumn leaves...")
-
 autumn_leaves = AutumnLeaves(
+    C.WIDTH, C.HEIGHT
+)
+
+snowfall = Snowfall(
     C.WIDTH, C.HEIGHT
 )
 
@@ -74,13 +72,13 @@ def create_frame(time):
 
     frame = landscape.copy()
 
-    # Water reflections
+    # Animated lake
     water.draw(frame, time)
 
-    # Moving wooden swing
+    # Moving swing
     draw_animated_swing(frame, time)
 
-    # Swaying willow leaves
+    # Swaying willow foliage
     foliage.draw(frame, time)
 
     # Cinematic lighting
@@ -91,11 +89,19 @@ def create_frame(time):
 
         frame = apply_autumn(frame)
 
-        # Falling autumn leaves
         autumn_leaves.draw(frame, time)
 
-    # Floating golden particles
-    particles.draw(frame, time)
+    # Winter transformation
+    elif current_season == "winter":
+
+        frame = apply_winter(frame)
+
+        snowfall.draw(frame, time)
+
+    # Golden particles in warmer seasons
+    if current_season != "winter":
+
+        particles.draw(frame, time)
 
     return frame
 
@@ -125,14 +131,24 @@ print("Foliage animation active!")
 print("Golden particles active!")
 print("Autumn transformation available!")
 print("Falling autumn leaves available!")
+print("Winter transformation available!")
+print("Snowfall animation available!")
 
 print("\nCONTROLS")
 print("1 - Summer")
 print("2 - Autumn")
+print("3 - Winter")
 print("SPACE - Pause or resume")
 print("A - Switch visual modes")
 print("S - Save artwork")
 print("ESC or Q - Exit")
+
+# Seasonal keyboard controls
+season_keys = {
+    pygame.K_1: "summer",
+    pygame.K_2: "autumn",
+    pygame.K_3: "winter"
+}
 
 # Main animation loop
 running = True
@@ -156,29 +172,23 @@ while running:
 
                 running = False
 
-            elif event.key == pygame.K_1:
+            elif event.key in season_keys:
 
-                current_season = "summer"
-
-                last_ascii_update = -1.0
-
-                pygame.display.set_caption(
-                    "Seasons of Stillness - Summer"
-                )
-
-                print("Season: Summer")
-
-            elif event.key == pygame.K_2:
-
-                current_season = "autumn"
+                current_season = season_keys[
+                    event.key
+                ]
 
                 last_ascii_update = -1.0
 
                 pygame.display.set_caption(
-                    "Seasons of Stillness - Autumn"
+                    "Seasons of Stillness - "
+                    + current_season.capitalize()
                 )
 
-                print("Season: Autumn")
+                print(
+                    "Season:",
+                    current_season.capitalize()
+                )
 
             elif event.key == pygame.K_SPACE:
 
@@ -233,7 +243,10 @@ while running:
     # Render artwork
     if ascii_mode:
 
-        if elapsed_time - last_ascii_update >= 0.1:
+        if (
+            last_ascii_update < 0
+            or elapsed_time - last_ascii_update >= 0.1
+        ):
 
             frame = create_frame(elapsed_time)
 
@@ -254,6 +267,8 @@ while running:
     pygame.display.flip()
 
 pygame.quit()
+
+
 
 
 
