@@ -1,0 +1,25 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Backup files
+*_backup.py
+
+# Generated artwork
+output/
+
+# Environment variables
+.env
+.env.*
+
+# Video exports
+*.mp4
+*.avi
+
+# System files
+.DS_Store
+Thumbs.db
